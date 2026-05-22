@@ -3,22 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>智能选址工具 · 外心调整 · 面积8万</title>
+    <title>智能选址工具 · 四级场景间距修订版</title>
     <script src="https://unpkg.com/@turf/turf@6/turf.min.js"></script>
     <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
     <style>
         :root {
-            --primary: #1a73e8;
-            --primary-hover: #1557b0;
-            --bg: #f8f9fa;
-            --card-bg: #ffffff;
-            --border: #e0e0e0;
-            --text: #202124;
-            --text-secondary: #5f6368;
-            --success: #0d904f;
-            --warning: #e6a817;
-            --error: #d93025;
-            --radius: 12px;
+            --primary: #1a73e8; --primary-hover: #1557b0; --bg: #f8f9fa; --card-bg: #ffffff;
+            --border: #e0e0e0; --text: #202124; --text-secondary: #5f6368; --success: #0d904f;
+            --warning: #e6a817; --error: #d93025; --radius: 12px;
         }
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
@@ -34,8 +26,7 @@
         .header .logo-icon {
             width: 40px; height: 40px; border-radius: 10px;
             background: linear-gradient(135deg, #1a73e8, #4a9af5);
-            display: flex; align-items: center; justify-content: center;
-            color: #fff; font-size: 20px;
+            display: flex; align-items: center; justify-content: center; color: #fff; font-size: 20px;
         }
         .header h1 { font-size: 1.25rem; }
         .header .subtitle { font-size: 0.85rem; color: var(--text-secondary); }
@@ -56,8 +47,7 @@
         .upload-box input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
         .btn {
             display: inline-flex; align-items: center; gap: 6px; padding: 11px 24px;
-            border-radius: 8px; font-size: 0.95rem; font-weight: 500; cursor: pointer;
-            border: none; transition: 0.2s;
+            border-radius: 8px; font-size: 0.95rem; font-weight: 500; cursor: pointer; border: none; transition: 0.2s;
         }
         .btn-primary { background: var(--primary); color: #fff; }
         .btn-primary:disabled { background: #a8c7f5; cursor: not-allowed; }
@@ -87,7 +77,7 @@
     <div class="logo-icon">📍</div>
     <div>
         <h1>智能选址工具</h1>
-        <div class="subtitle">外心调整 · 高层居民区面积≥8万㎡触发多站</div>
+        <div class="subtitle">四级场景间距调整 · 全局冲突合并 · 垂直平分线外心</div>
     </div>
 </div>
 <div class="container">
@@ -195,14 +185,12 @@
         clearLogs();
         resultTableWrap.classList.remove('active');
         resultTableHead.innerHTML = resultTableBody.innerHTML = '';
-        statsRow.style.display = 'none';
-        statsRow.innerHTML = '';
-        progressArea.classList.remove('active');
-        progressBar.style.width = '0%';
+        statsRow.style.display = 'none'; statsRow.innerHTML = '';
+        progressArea.classList.remove('active'); progressBar.style.width = '0%';
         addLog('已清除。', 'info');
     });
 
-    // ----- 几何工具 -----
+    // ----- 几何工具（同前，略）-----
     function parseWKT(wktStr) {
         if (!wktStr || typeof wktStr !== 'string') return null;
         let s = wktStr.trim();
@@ -262,11 +250,7 @@
         return -1;
     }
 
-    // 边框中心（内部代表点）
-    function getBboxCenter(polygon) {
-        return turf.pointOnFeature(polygon).geometry.coordinates;
-    }
-
+    function getBboxCenter(polygon) { return turf.pointOnFeature(polygon).geometry.coordinates; }
     function getMaxDiameter(polygon) {
         const coords = turf.coordAll(polygon);
         let maxDist = 0, p1 = coords[0], p2 = coords[0];
@@ -277,10 +261,17 @@
             }
         return { distance: maxDist, pair: [p1, p2] };
     }
-
     function getArea(polygon) { return turf.area(polygon); }
 
-    // 改进的面积等分：规则网格采样 + 主轴投影等分
+    function getMajorAxis(polygon) {
+        const bbox = turf.bbox(polygon);
+        const [minLon, minLat, maxLon, maxLat] = bbox;
+        const width = maxLon - minLon;
+        const height = maxLat - minLat;
+        if (width >= height) return { p1: [minLon, (minLat + maxLat) / 2], p2: [maxLon, (minLat + maxLat) / 2] };
+        else return { p1: [(minLon + maxLon) / 2, minLat], p2: [(minLon + maxLon) / 2, maxLat] };
+    }
+
     function equalAreaSplit(polygon, k) {
         const bbox = turf.bbox(polygon);
         const [minLon, minLat, maxLon, maxLat] = bbox;
@@ -291,22 +282,18 @@
                 const lon = minLon + (i / steps) * (maxLon - minLon);
                 const lat = minLat + (j / steps) * (maxLat - minLat);
                 const pt = turf.point([lon, lat]);
-                if (turf.booleanPointInPolygon(pt, polygon)) {
-                    samples.push([lon, lat]);
-                }
+                if (turf.booleanPointInPolygon(pt, polygon)) samples.push([lon, lat]);
             }
         }
         if (samples.length < k * 2) return fallbackBboxSplit(polygon, k);
-
-        const diam = getMaxDiameter(polygon);
-        const [p1, p2] = diam.pair;
-        const dx = p2[0] - p1[0], dy = p2[1] - p1[1];
+        const axis = getMajorAxis(polygon);
+        const p1 = turf.point(axis.p1), p2 = turf.point(axis.p2);
+        const dx = p2.geometry.coordinates[0] - p1.geometry.coordinates[0];
+        const dy = p2.geometry.coordinates[1] - p1.geometry.coordinates[1];
         const len = Math.sqrt(dx*dx + dy*dy) || 1;
         const ux = dx / len, uy = dy / len;
-
         const projections = samples.map(s => ({
-            c: s,
-            p: (s[0] - p1[0]) * ux + (s[1] - p1[1]) * uy
+            c: s, p: (s[0] - p1.geometry.coordinates[0]) * ux + (s[1] - p1.geometry.coordinates[1]) * uy
         }));
         projections.sort((a, b) => a.p - b.p);
         const n = projections.length;
@@ -319,9 +306,7 @@
             let slon = 0, slat = 0;
             group.forEach(g => { slon += g.c[0]; slat += g.c[1]; });
             const avg = turf.point([slon / group.length, slat / group.length]);
-            const centerCoords = turf.booleanPointInPolygon(avg, polygon)
-                ? avg.geometry.coordinates
-                : turf.pointOnFeature(polygon).geometry.coordinates;
+            const centerCoords = turf.booleanPointInPolygon(avg, polygon) ? avg.geometry.coordinates : turf.pointOnFeature(polygon).geometry.coordinates;
             subs.push(centerCoords);
         }
         return subs;
@@ -340,69 +325,89 @@
         return pts;
     }
 
-    // ★ 最小站间距阈值
+    // ★ 四级场景（修订版）
     function getDmin(region, scenario) {
+        const r = String(region).trim(), s = String(scenario).trim();
+        const is12 = r.includes('一') || r.includes('二'), is3 = r.includes('三'), is4 = r.includes('四');
+
+        // 四级（强制500米）
+        const level4 = ['郊区道路','国道省道','山农牧林','高速公路','城区道路','航道','公墓'];
+        if (level4.some(k => s.includes(k))) return 500;
+
+        // 三级
+        const level3 = ['工业园区','村庄','风景区','广场公园','码头','近水近海域','乡镇','景区'];
+        if (level3.some(k => s.includes(k))) {
+            if (is12) return 300;
+            if (is3) return 350;  // 修订：400→350
+            if (is4) return 450;
+            return 350;
+        }
+
+        // 二级
+        const level2 = ['低层居民区','医院','商业中心','休闲娱乐场所','星级酒店','会展中心','党政军机关','高校','企事业单位','写字楼','别墅群','武警军区','机场','体育场馆','集贸市场','火车站','城中村','长途汽车站','地铁','高铁','党政军宿舍','中小学'];
+        if (level2.some(k => s.includes(k))) {
+            if (is12) return 250;
+            if (is3) return 300;  // 修订：350→300
+            if (is4) return 400;  // 修订：450→400
+            return 300;
+        }
+
+        // 一级（高层居民区）
+        if (s.includes('高层居民区')) {
+            if (is12) return 200;
+            if (is3) return 250;
+            if (is4) return 300;
+            return 250;
+        }
+
+        // 默认
+        if (is12) return 300;
+        if (is3) return 350;
+        if (is4) return 450;
+        return 350;
+    }
+
+    function getIndustrialInterSiteDmin(region) {
         const r = String(region).trim();
-        const s = String(scenario).trim();
-        const high = s.includes('高层居民区');
-        if (r.includes('一') || r.includes('二')) {
-            return high ? 200 : 300;
-        }
-        if (r.includes('三')) {
-            return high ? 250 : 350;
-        }
-        if (r.includes('四')) {
-            return high ? 300 : 450;
-        }
-        return high ? 250 : 350;
+        if (r.includes('一') || r.includes('二')) return 350;
+        if (r.includes('三')) return 400;
+        if (r.includes('四')) return 450;
+        return 400;
     }
 
     function distToStations(coords, stations) {
         const pt = turf.point(coords);
-        return stations.map(st=>({
-            id: st.id,
-            dist: turf.distance(pt, turf.point([st.lon, st.lat]), {units:'meters'})
-        }));
+        return stations.map(st=>({ id: st.id, dist: turf.distance(pt, turf.point([st.lon, st.lat]), {units:'meters'}) }));
     }
-
     function minDistToStations(coords, stations) {
         const arr = distToStations(coords, stations);
         return arr.length ? Math.min(...arr.map(a=>a.dist)) : Infinity;
     }
-
-    function allSatisfy(coordsList, stations, dmin) {
-        for (const c of coordsList) {
-            if (minDistToStations(c, stations) < dmin - 0.01) return false;
-        }
+    function allSatisfy(coordsList, stations, dmin, dminInter = null) {
+        const interMin = dminInter || dmin;
+        for (const c of coordsList) if (minDistToStations(c, stations) < dmin - 0.01) return false;
         for (let i=0; i<coordsList.length; i++)
-            for (let j=i+1; j<coordsList.length; j++) {
-                const d = turf.distance(turf.point(coordsList[i]), turf.point(coordsList[j]), {units:'meters'});
-                if (d < dmin - 0.01) return false;
-            }
+            for (let j=i+1; j<coordsList.length; j++)
+                if (turf.distance(turf.point(coordsList[i]), turf.point(coordsList[j]), {units:'meters'}) < interMin - 0.01) return false;
         return true;
     }
 
-    // 方位角归一化
     function normalizeBearing(b) { return ((b % 360) + 360) % 360; }
     function isBearingInRange(b, start, end) {
-        b = normalizeBearing(b);
-        start = normalizeBearing(start);
-        end = normalizeBearing(end);
+        b = normalizeBearing(b); start = normalizeBearing(start); end = normalizeBearing(end);
         if (start <= end) return b >= start && b <= end;
         else return b >= start || b <= end;
     }
 
-    // 计算三角形外心（平面近似，适用于小区域）
     function computeCircumcenter(p1, p2, p3) {
         const [x1, y1] = p1, [x2, y2] = p2, [x3, y3] = p3;
-        const d = 2 * (x1 * (y2 - y3) + x2 * (y3 - y1) + x3 * (y1 - y2));
-        if (Math.abs(d) < 1e-9) return null; // 三点共线
-        const ux = ((x1*x1 + y1*y1) * (y2 - y3) + (x2*x2 + y2*y2) * (y3 - y1) + (x3*x3 + y3*y3) * (y1 - y2)) / d;
-        const uy = ((x1*x1 + y1*y1) * (x3 - x2) + (x2*x2 + y2*y2) * (x1 - x3) + (x3*x3 + y3*y3) * (x2 - x1)) / d;
-        return [ux, uy];
+        const a1 = x2 - x1, b1 = y2 - y1, c1 = a1 * (x1 + x2) / 2 + b1 * (y1 + y2) / 2;
+        const a2 = x3 - x2, b2 = y3 - y2, c2 = a2 * (x2 + x3) / 2 + b2 * (y2 + y3) / 2;
+        const det = a1 * b2 - a2 * b1;
+        if (Math.abs(det) < 1e-12) return null;
+        return [(c1 * b2 - c2 * b1) / det, (a1 * c2 - a2 * c1) / det];
     }
 
-    // 原则三调整（外心版）
     function adjustSingleStation(center, polygon, stations, dmin) {
         if (!stations.length) return center;
         const centerPt = turf.point(center);
@@ -412,87 +417,53 @@
             const bearing = turf.bearing(centerPt, sPt);
             return { ...s, dist, bearing: normalizeBearing(bearing) };
         });
-
         const directions = [
             { name: '0°扇区', start: 300, end: 60 },
             { name: '120°扇区', start: 60, end: 180 },
             { name: '240°扇区', start: 180, end: 300 }
         ];
-
         const nearestPerSector = [];
         for (const dir of directions) {
             let nearest = null, minDist = Infinity;
-            for (const info of stationInfos) {
-                if (isBearingInRange(info.bearing, dir.start, dir.end)) {
-                    if (info.dist < minDist) { minDist = info.dist; nearest = info; }
-                }
-            }
+            for (const info of stationInfos)
+                if (isBearingInRange(info.bearing, dir.start, dir.end) && info.dist < minDist) { minDist = info.dist; nearest = info; }
             nearestPerSector.push({ dir: dir.name, station: nearest, minDist });
         }
-
+        const sectorInfo = nearestPerSector.map(s => s.station ? `${s.dir}: ${s.station.id} [${s.station.lon.toFixed(6)}, ${s.station.lat.toFixed(6)}] (${s.minDist.toFixed(0)}m)` : `${s.dir}: 无宏站`).join('; ');
+        addLog(`    [原则三] 三方向最近站: ${sectorInfo}`, 'info');
         const farSector = nearestPerSector.find(s => s.station && s.minDist > 1000);
         let targetBearing;
-
         if (farSector) {
             const otherSectors = nearestPerSector.filter(s => s !== farSector && s.station);
-            if (otherSectors.length === 0) {
-                addLog('    [原则三] 存在远端方向但无其他可用宏站，无法调整', 'warn');
-                return null;
-            }
+            if (otherSectors.length === 0) { addLog('    [原则三] 存在远端方向但无其他可用宏站，无法调整', 'warn'); return null; }
             otherSectors.sort((a, b) => a.minDist - b.minDist);
             const targetStation = otherSectors[0].station;
-            addLog(`    [原则三] 远端方向 ${farSector.dir} (${farSector.station.id} ${farSector.minDist.toFixed(0)}m >1000m)，采用其他方向最近站 ${targetStation.id} (${otherSectors[0].minDist.toFixed(0)}m) 的反方向`, 'info');
+            addLog(`    [原则三] 远端方向 ${farSector.dir} (${farSector.station.id} ${farSector.minDist.toFixed(0)}m >1000m)，采用其他方向最近站 ${targetStation.id} 的反方向`, 'info');
             targetBearing = normalizeBearing(targetStation.bearing + 180);
         } else {
-            // ★ 所有方向均 ≤ 1000m，尝试外心方向
             const threeStations = nearestPerSector.filter(s => s.station).map(s => s.station);
             if (threeStations.length === 3) {
-                // 将三个宏站的经纬度作为平面坐标点（近似）
                 const pts = threeStations.map(s => [s.lon, s.lat]);
                 const circumcenter = computeCircumcenter(pts[0], pts[1], pts[2]);
                 if (circumcenter) {
                     const [clon, clat] = circumcenter;
-                    const targetPt = turf.point([clon, clat]);
-                    const bearingToCircum = turf.bearing(centerPt, targetPt);
+                    const bearingToCircum = turf.bearing(centerPt, turf.point([clon, clat]));
                     targetBearing = normalizeBearing(bearingToCircum);
-                    addLog(`    [原则三] 无远端方向，计算三站外心 [${clon.toFixed(6)}, ${clat.toFixed(6)}]，方向角: ${targetBearing.toFixed(1)}°`, 'info');
+                    addLog(`    [原则三] 无远端方向，三站外心 [${clon.toFixed(6)}, ${clat.toFixed(6)}]，方向角: ${targetBearing.toFixed(1)}°`, 'info');
                 } else {
-                    // 三点共线，回退到合成向量
-                    addLog('    [原则三] 三站共线无法求外心，使用合成向量法', 'info');
-                    let sumX = 0, sumY = 0;
-                    for (const sec of nearestPerSector) {
-                        if (!sec.station) continue;
-                        const angle = sec.station.bearing;
-                        const rad = angle * Math.PI / 180;
-                        sumX += Math.sin(rad);
-                        sumY += Math.cos(rad);
-                    }
-                    if (Math.abs(sumX) < 1e-9 && Math.abs(sumY) < 1e-9) {
-                        addLog('    [原则三] 合成向量为零，无法调整', 'warn');
-                        return null;
-                    }
+                    addLog('    [原则三] 三站共线，使用合成向量', 'info');
+                    let sumX=0, sumY=0;
+                    for (const sec of nearestPerSector) { if (!sec.station) continue; const rad = sec.station.bearing * Math.PI / 180; sumX += Math.sin(rad); sumY += Math.cos(rad); }
+                    if (Math.abs(sumX) < 1e-9 && Math.abs(sumY) < 1e-9) return null;
                     targetBearing = normalizeBearing(Math.atan2(sumX, sumY) * 180 / Math.PI);
-                    addLog(`    [原则三] 合成方向角: ${targetBearing.toFixed(1)}°`, 'info');
                 }
             } else {
-                // 不足三个方向，使用合成向量
-                let sumX = 0, sumY = 0;
-                for (const sec of nearestPerSector) {
-                    if (!sec.station) continue;
-                    const angle = sec.station.bearing;
-                    const rad = angle * Math.PI / 180;
-                    sumX += Math.sin(rad);
-                    sumY += Math.cos(rad);
-                }
-                if (Math.abs(sumX) < 1e-9 && Math.abs(sumY) < 1e-9) {
-                    addLog('    [原则三] 合成向量为零，无法调整', 'warn');
-                    return null;
-                }
+                let sumX=0, sumY=0;
+                for (const sec of nearestPerSector) { if (!sec.station) continue; const rad = sec.station.bearing * Math.PI / 180; sumX += Math.sin(rad); sumY += Math.cos(rad); }
+                if (Math.abs(sumX) < 1e-9 && Math.abs(sumY) < 1e-9) return null;
                 targetBearing = normalizeBearing(Math.atan2(sumX, sumY) * 180 / Math.PI);
-                addLog(`    [原则三] 不足三站，合成方向角: ${targetBearing.toFixed(1)}°`, 'info');
             }
         }
-
         const maxStationDist = Math.max(...stationInfos.map(s=>s.dist));
         const maxSearchDist = Math.max(maxStationDist * 2, 500);
         for (let d = 0; d <= maxSearchDist; d += 5) {
@@ -506,19 +477,95 @@
         return null;
     }
 
+    function resolveGlobalConflicts(regionsResults, allStations, regionPolys) {
+        let siteList = [];
+        const rebuildSiteList = () => {
+            siteList = [];
+            regionsResults.forEach((res, idx) => {
+                if (res.coords.length > 0) {
+                    res.coords.forEach((coord, ci) => {
+                        siteList.push({
+                            regionIdx: idx, siteIdx: ci, coord: coord,
+                            regionId: res.id, polygon: regionPolys[idx], dmin: res.dmin, isIndustrial: res.isIndustrial
+                        });
+                    });
+                }
+            });
+        };
+        rebuildSiteList();
+        const failedPairs = new Set();
+        const pairKey = (a, b) => `${a.regionIdx}-${a.siteIdx}|${b.regionIdx}-${b.siteIdx}`;
+        let totalProcessed = 0, changed = true;
+        while (changed) {
+            changed = false;
+            rebuildSiteList();
+            const conflicts = [];
+            for (let i = 0; i < siteList.length; i++) {
+                for (let j = i + 1; j < siteList.length; j++) {
+                    const a = siteList[i], b = siteList[j];
+                    const d = turf.distance(turf.point(a.coord), turf.point(b.coord), {units:'meters'});
+                    const strictDmin = Math.max(a.dmin, b.dmin);
+                    if (d < strictDmin - 0.01) {
+                        const key = pairKey(a, b);
+                        if (!failedPairs.has(key)) conflicts.push({ a: i, b: j, dist: d, strictDmin });
+                    }
+                }
+            }
+            addLog(`  检测到 ${conflicts.length} 个冲突对（已排除 ${failedPairs.size} 个失败记录）`, 'info');
+            if (conflicts.length === 0) break;
+            for (const conflict of conflicts) {
+                const siteA = siteList[conflict.a], siteB = siteList[conflict.b];
+                if (!regionsResults[siteA.regionIdx].coords[siteA.siteIdx] || !regionsResults[siteB.regionIdx].coords[siteB.siteIdx]) continue;
+                addLog(`  [全局冲突] ${siteA.regionId}-站${siteA.siteIdx+1} 与 ${siteB.regionId}-站${siteB.siteIdx+1} 距离 ${conflict.dist.toFixed(1)}m < ${conflict.strictDmin}m，尝试合并`, 'warn');
+                const midLon = (siteA.coord[0] + siteB.coord[0]) / 2;
+                const midLat = (siteA.coord[1] + siteB.coord[1]) / 2;
+                const midCoord = [midLon, midLat];
+                const midPt = turf.point(midCoord);
+                const inA = turf.booleanPointInPolygon(midPt, siteA.polygon);
+                const inB = turf.booleanPointInPolygon(midPt, siteB.polygon);
+                let keeper, removed;
+                if (inA && !inB) { keeper = siteA; removed = siteB; }
+                else if (inB && !inA) { keeper = siteB; removed = siteA; }
+                else if (inA && inB) { if (siteA.regionId < siteB.regionId) { keeper = siteA; removed = siteB; } else { keeper = siteB; removed = siteA; } }
+                else {
+                    let found = false;
+                    for (let angle = 0; angle < 360; angle += 30) {
+                        const tryPt = turf.destination(midPt, 10, angle, {units:'meters'});
+                        const tryCoord = tryPt.geometry.coordinates;
+                        const inANew = turf.booleanPointInPolygon(tryPt, siteA.polygon);
+                        const inBNew = turf.booleanPointInPolygon(tryPt, siteB.polygon);
+                        if (inANew && !inBNew) { keeper = siteA; removed = siteB; midCoord[0] = tryCoord[0]; midCoord[1] = tryCoord[1]; found = true; break; }
+                        else if (inBNew && !inANew) { keeper = siteB; removed = siteA; midCoord[0] = tryCoord[0]; midCoord[1] = tryCoord[1]; found = true; break; }
+                    }
+                    if (!found) { addLog(`    中点不在任何边框内且微调失败，取消合并`, 'warn'); failedPairs.add(pairKey(siteA, siteB)); totalProcessed++; continue; }
+                }
+                const strictDmin = Math.max(keeper.dmin, removed.dmin);
+                if (minDistToStations(midCoord, allStations) < strictDmin - 0.01) {
+                    addLog(`    合并后的中点不满足与宏站的距离要求，取消合并`, 'warn');
+                    failedPairs.add(pairKey(siteA, siteB)); totalProcessed++; continue;
+                }
+                const keeperRegion = regionsResults[keeper.regionIdx];
+                keeperRegion.coords[keeper.siteIdx] = midCoord;
+                const removedRegion = regionsResults[removed.regionIdx];
+                removedRegion.coords.splice(removed.siteIdx, 1);
+                if (!removedRegion.remarks) removedRegion.remarks = [];
+                removedRegion.remarks.push(`与${keeper.regionId}共站址`);
+                addLog(`    合并成功，新站址 [${midCoord[0].toFixed(6)}, ${midCoord[1].toFixed(6)}] 归入区域 ${keeper.regionId}`, 'success');
+                changed = true; totalProcessed++; rebuildSiteList(); break;
+            }
+            if (totalProcessed > 1000) { addLog('冲突处理次数过多，强制退出', 'error'); break; }
+        }
+        addLog(`全局冲突处理完毕，共处理 ${totalProcessed} 对冲突`, 'info');
+        return regionsResults;
+    }
+
     async function processAll() {
         if (!file1Data || !file2Data) return;
-        btnRun.disabled = true;
-        btnRun.textContent = '⏳ 处理中...';
-        btnClear.style.display = 'none';
-        btnDownload.style.display = 'none';
-        resultWorkbook = null;
-        clearLogs();
-        resultTableWrap.classList.remove('active');
-        statsRow.style.display = 'none';
-        progressArea.classList.add('active');
-        progressBar.style.width = '0%';
-        progressText.textContent = '读取文件中...';
+        btnRun.disabled = true; btnRun.textContent = '⏳ 处理中...';
+        btnClear.style.display = 'none'; btnDownload.style.display = 'none';
+        resultWorkbook = null; clearLogs();
+        resultTableWrap.classList.remove('active'); statsRow.style.display = 'none';
+        progressArea.classList.add('active'); progressBar.style.width = '0%'; progressText.textContent = '读取文件中...';
 
         try {
             const wb1 = await readExcelFile(file1Data);
@@ -538,8 +585,7 @@
             if (colLon<0 || colLat<0) throw new Error('宏站清单缺少经度/纬度列');
             const stations = r2.map((r,i)=>({
                 id: colStaId>=0?String(r[colStaId]||i+1):String(i+1),
-                lon: parseFloat(r[colLon]),
-                lat: parseFloat(r[colLat])
+                lon: parseFloat(r[colLon]), lat: parseFloat(r[colLat])
             })).filter(s=>!isNaN(s.lon)&&!isNaN(s.lat));
             addLog(`宏站: ${stations.length} 个`, 'info');
 
@@ -547,11 +593,11 @@
                 id: colId>=0?String(r[colId]||i+1):String(i+1),
                 region: String(r[colRegion]||''),
                 scenario: colScenario>=0?String(r[colScenario]||''):'',
-                wkt: String(r[colWkt]||''),
-                orig: [...r]
+                wkt: String(r[colWkt]||''), orig: [...r]
             }));
 
-            const results = [];
+            const regionPolys = [];
+            const regionsResults = [];
             let success=0, fail=0;
             const kCounts = {1:0,2:0,3:0,4:0,5:0};
 
@@ -559,21 +605,18 @@
                 const reg = regions[i];
                 addLog(`区域[${reg.id}]：区域=${reg.region}，场景=${reg.scenario}`, 'info');
                 const poly = parseWKT(reg.wkt);
-                if (!poly) { addLog('  WKT解析失败', 'warn'); results.push({coords:[], orig:reg.orig}); fail++; continue; }
+                if (!poly) { addLog('  WKT解析失败', 'warn'); regionsResults.push({id: reg.id, coords:[], orig: reg.orig, remarks: []}); fail++; regionPolys.push(null); continue; }
+                regionPolys.push(poly);
 
                 const center = getBboxCenter(poly);
                 const diam = getMaxDiameter(poly).distance;
                 const area = getArea(poly);
                 const dmin = getDmin(reg.region, reg.scenario);
-                addLog(`  边框中心(内部代表点)=[${center[0].toFixed(6)}, ${center[1].toFixed(6)}] 直径=${diam.toFixed(1)}m 面积=${area.toFixed(0)}㎡ Dmin=${dmin}m`, 'info');
+                const isIndustrial = String(reg.scenario).includes('工业园区');
+                let dminInterSite = dmin;
+                if (isIndustrial) { dminInterSite = getIndustrialInterSiteDmin(reg.region); addLog(`  工业园区场景：站间间距 ${dminInterSite}m`, 'info'); }
 
-                const minDist = minDistToStations(center, stations);
-                addLog(`  代表点到最近宏站: ${minDist.toFixed(2)}m (需≥${dmin}m)`, minDist>=dmin?'success':'warn');
-                if (minDist < dmin) {
-                    const closest = distToStations(center, stations).reduce((a,b)=>a.dist<b.dist?a:b);
-                    addLog(`    最近宏站 ${closest.id} 距离=${closest.dist.toFixed(2)}m`, 'warn');
-                }
-
+                addLog(`  边框中心=[${center[0].toFixed(6)}, ${center[1].toFixed(6)}] 直径=${diam.toFixed(1)}m 面积=${area.toFixed(0)}㎡ Dmin=${dmin}m`, 'info');
                 const high = String(reg.scenario).includes('高层居民区');
                 const is12 = String(reg.region).includes('一')||String(reg.region).includes('二');
                 const is34 = String(reg.region).includes('三')||String(reg.region).includes('四');
@@ -581,72 +624,63 @@
                 if (high) {
                     if (is12 && diam>500) triggerMulti=true;
                     if (is34 && diam>600) triggerMulti=true;
-                    if (area>80000) triggerMulti=true;   // ★ 改为8万平方米
+                    if (area>60000) triggerMulti=true;
                 } else {
                     if (is12 && diam>600) triggerMulti=true;
                     if (String(reg.region).includes('三') && diam>700) triggerMulti=true;
                     if (String(reg.region).includes('四') && diam>800) triggerMulti=true;
-                    if (area>350000) triggerMulti=true;
+                    if (area>200000) triggerMulti=true;
                 }
                 const tryK = triggerMulti ? [5,4,3,2,1] : [1];
                 addLog(`  多站址触发: ${triggerMulti}，尝试K=${tryK.join('→')}`, 'info');
                 let finalCoords = null;
-
                 for (const k of tryK) {
                     addLog(`  尝试K=${k}`, 'info');
                     let cands;
                     if (k===1) cands = [center];
+                    else { cands = equalAreaSplit(poly, k); if (!cands || cands.length<k) { addLog('    面积等分失败', 'warn'); continue; } }
+                    const effectiveInter = (k > 1 && isIndustrial) ? dminInterSite : dmin;
+                    if (allSatisfy(cands, stations, dmin, effectiveInter)) { finalCoords = cands; addLog(`    K=${k} 满足原则一 ✓`, 'success'); break; }
                     else {
-                        cands = equalAreaSplit(poly, k);
-                        if (!cands || cands.length<k) { addLog('    面积等分失败', 'warn'); continue; }
-                    }
-                    if (allSatisfy(cands, stations, dmin)) {
-                        finalCoords = cands;
-                        addLog(`    K=${k} 满足原则一 ✓`, 'success');
-                        break;
-                    } else {
                         if (k===1) {
-                            addLog('    K=1不满足原则一，启动方位角分区调整（外心版）', 'info');
+                            addLog('    K=1不满足原则一，启动原则三调整', 'info');
                             const adjusted = adjustSingleStation(center, poly, stations, dmin);
-                            if (adjusted && allSatisfy([adjusted], stations, dmin)) {
-                                finalCoords = [adjusted];
-                                addLog('    原则三调整成功 ✓', 'success');
-                                break;
-                            } else addLog('    原则三调整失败', 'warn');
+                            if (adjusted && allSatisfy([adjusted], stations, dmin)) { finalCoords = [adjusted]; addLog('    原则三调整成功 ✓', 'success'); break; }
+                            else addLog('    原则三调整失败', 'warn');
                         } else {
                             addLog(`    K=${k}候选点: ${JSON.stringify(cands.map(c=>[c[0].toFixed(6),c[1].toFixed(6)]))}`, 'info');
-                            addLog(`    K=${k}不满足原则一，将减站重试`, 'warn');
+                            addLog(`    K=${k}不满足原则一，减站重试`, 'warn');
                         }
                     }
                 }
-
-                if (finalCoords) {
-                    results.push({coords:finalCoords, orig:reg.orig});
-                    success++;
-                    if (finalCoords.length in kCounts) kCounts[finalCoords.length]++;
-                    addLog(`  最终选址数量=${finalCoords.length} ✓`, 'success');
-                } else {
-                    results.push({coords:[], orig:reg.orig});
-                    fail++;
-                    addLog('  无法选出有效站址，留空。', 'error');
-                }
+                const resObj = { id: reg.id, coords: finalCoords || [], orig: reg.orig, dmin, isIndustrial, remarks: [] };
+                regionsResults.push(resObj);
+                if (finalCoords) { success++; if (finalCoords.length in kCounts) kCounts[finalCoords.length]++; addLog(`  最终选址数量=${finalCoords.length} ✓`, 'success'); }
+                else { fail++; addLog('  无法选出有效站址，留空。', 'error'); }
                 progressBar.style.width = (25 + 70*(i+1)/regions.length) + '%';
                 progressText.textContent = `处理 ${i+1}/${regions.length} (成功${success} 失败${fail})`;
                 await new Promise(r=>setTimeout(r,5));
             }
 
+            addLog('\n--- 开始全局冲突检测与合并 ---', 'info');
+            const updatedResults = resolveGlobalConflicts(regionsResults, stations, regionPolys);
+            addLog('--- 全局冲突检测完成 ---', 'info');
+
+            success = 0; fail = 0;
+            for (const k in kCounts) kCounts[k] = 0;
+            updatedResults.forEach(r => {
+                if (r.coords.length > 0) { success++; if (r.coords.length in kCounts) kCounts[r.coords.length]++; }
+                else fail++;
+            });
+
             const maxK = 5;
             const outHeaders = [...h1];
-            for (let c=1; c<=maxK; c++) {
-                outHeaders.push(`选址经度${c}`);
-                outHeaders.push(`选址纬度${c}`);
-            }
-            const outRows = results.map(r=>{
+            for (let c=1; c<=maxK; c++) { outHeaders.push(`选址经度${c}`); outHeaders.push(`选址纬度${c}`); }
+            outHeaders.push('备注');
+            const outRows = updatedResults.map(r=>{
                 const row = [...r.orig];
-                for (let c=0; c<maxK; c++) {
-                    row.push(c < r.coords.length ? r.coords[c][0] : '');
-                    row.push(c < r.coords.length ? r.coords[c][1] : '');
-                }
+                for (let c=0; c<maxK; c++) { row.push(c < r.coords.length ? r.coords[c][0] : ''); row.push(c < r.coords.length ? r.coords[c][1] : ''); }
+                row.push((r.remarks && r.remarks.length > 0) ? r.remarks.join('; ') : '');
                 return row;
             });
             const outWb = XLSX.utils.book_new();
@@ -665,16 +699,11 @@
                 <div class="stat-chip">K=4：${kCounts[4]}</div>
                 <div class="stat-chip">K=5：${kCounts[5]}</div>`;
             addLog('\n========== 完成 ==========', 'success');
-            addLog(`成功 ${success} / 失败 ${fail}`, 'info');
-            btnDownload.style.display = 'inline-flex';
-            btnClear.style.display = 'inline-flex';
-            btnRun.textContent = '⚡ 重新选址';
-            btnRun.disabled = false;
-            progressBar.style.width = '100%';
-            progressText.textContent = '处理完成';
+            btnDownload.style.display = 'inline-flex'; btnClear.style.display = 'inline-flex';
+            btnRun.textContent = '⚡ 重新选址'; btnRun.disabled = false;
+            progressBar.style.width = '100%'; progressText.textContent = '处理完成';
 
-            resultTableHead.innerHTML = '';
-            resultTableBody.innerHTML = '';
+            resultTableHead.innerHTML = ''; resultTableBody.innerHTML = '';
             const htr = document.createElement('tr');
             outHeaders.forEach(h=>{ const th=document.createElement('th'); th.textContent=h; htr.appendChild(th); });
             resultTableHead.appendChild(htr);
@@ -687,8 +716,7 @@
         } catch(err) {
             addLog(`错误：${err.message}`, 'error');
             progressText.textContent = '处理失败';
-            btnRun.disabled = false;
-            btnClear.style.display = 'inline-flex';
+            btnRun.disabled = false; btnClear.style.display = 'inline-flex';
         }
     }
 
@@ -703,7 +731,7 @@
         a.click();
     });
 
-    addLog('工具就绪（外心调整 · 高层居民区面积≥8万触发多站）。', 'info');
+    addLog('工具就绪（二级三四类调整、三级三类调整）。', 'info');
 })();
 </script>
 </body>
